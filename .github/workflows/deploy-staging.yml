@@ -1,0 +1,76 @@
+# Deploys the site to STAGING when a release candidate is published (Stuart: a release candidate goes to staging;
+# after testing, the same commit is tagged as a release and goes to live, deploy-live.yml). "Run workflow" from a
+# release TAG (not from main) deploys that release again.
+#
+#   1. route-release.yml: refuse unless the run is for a tag on main with a published GitHub release, and say
+#      which site it goes to (tools/deploy-target.mjs). This workflow deploys only v1.2.3-rc.N tags, whose release
+#      has the "pre-release" box ticked.
+#   2. deploy/beta/deploy_site.sh --env staging: build at the tag, check every poem is reachable, upload (never
+#      fonts/), invalidate, and check every poem page mounts the player. Staging refuses every crawler (robots.txt).
+#
+# Settings, all on the "Staging" environment (Settings > Environments > Staging), none in this file:
+#   variables  AWS_ROLE_ARN         the role from midst-infra beta/github-deploy.yaml (AuthMode oidc, Env staging), in
+#                                   the staging account. It trusts only this repository's jobs in this environment, may
+#                                   write the site bucket and invalidate its distribution, and nothing else. GitHub
+#                                   signs in to it through OIDC: no stored key, and the credential lasts an hour.
+#              AWS_REGION, MIDST_KEY_SCHEME, MIDST_POEM_LIST, MIDST_SITE_BUCKET, MIDST_SITE_DISTRIBUTION,
+#              MIDST_POEMS_URL, MIDST_SITE_URL, MIDST_APP_API_URL, MIDST_APP_AUTH_DOMAIN, MIDST_APP_CLIENT_ID,
+#              MIDST_GA_MEASUREMENT_ID
+#                                   as for beta (deploy.yml), with staging's values
+# The environment admits only v*-rc.* tags, so the role cannot be used from a branch or from any other tag.
+name: deploy-staging
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+jobs:
+  route:
+    uses: ./.github/workflows/route-release.yml
+  staging:
+    needs: route
+    if: needs.route.outputs.target == 'staging'
+    runs-on: ubuntu-latest
+    environment: Staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Browser for the smoke check
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy
+        env:
+          KEY_SCHEME: ${{ vars.MIDST_KEY_SCHEME }}
+          MIDST_POEM_LIST: ${{ vars.MIDST_POEM_LIST }}
+          SITE_BUCKET: ${{ vars.MIDST_SITE_BUCKET }}
+          SITE_DISTRIBUTION: ${{ vars.MIDST_SITE_DISTRIBUTION }}
+          POEMS_URL: ${{ vars.MIDST_POEMS_URL }}
+          SITE_URL: ${{ vars.MIDST_SITE_URL }}
+          MIDST_APP_API_URL: ${{ vars.MIDST_APP_API_URL }}
+          MIDST_APP_AUTH_DOMAIN: ${{ vars.MIDST_APP_AUTH_DOMAIN }}
+          MIDST_APP_CLIENT_ID: ${{ vars.MIDST_APP_CLIENT_ID }}
+          MIDST_GA_MEASUREMENT_ID: ${{ vars.MIDST_GA_MEASUREMENT_ID }}
+        run: >-
+          bash deploy/beta/deploy_site.sh --env staging --web-repo "$GITHUB_WORKSPACE" --key-scheme "$KEY_SCHEME"
+          --poem-list "$MIDST_POEM_LIST"
+          --ref "refs/tags/$TAG" --tag "$TAG"
+          --site "$SITE_BUCKET" "$SITE_DISTRIBUTION" "$POEMS_URL" "$SITE_URL"

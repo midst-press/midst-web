@@ -1,0 +1,59 @@
+# Called by deploy.yml (beta), deploy-staging.yml and deploy-live.yml: which site this release deploys to.
+# Each of them runs its deploy job only when the answer is its own site, so a release deploys to exactly one.
+#
+# Refuses (the run fails) unless the run is for a tag on main with a published, non-draft GitHub release. The
+# answer itself is tools/deploy-target.mjs's, from the tag, the release's pre-release box, and the other tags on
+# the same commit (live only after staging):
+#   v1.2.3-rc.N                       staging
+#   v1.2.3-<other suffix>             beta
+#   v1.2.3, pre-release box ticked    beta
+#   v1.2.3, pre-release box unticked  live (also below 1.0), only if the commit also carries v1.2.3-rc.N
+name: route-release
+on:
+  workflow_call:
+    outputs:
+      target:
+        description: beta, staging or live
+        value: ${{ jobs.route.outputs.target }}
+      tag:
+        description: the release tag
+        value: ${{ jobs.route.outputs.tag }}
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.target.outputs.target }}
+      tag: ${{ steps.target.outputs.tag }}
+    env:
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: The run is for a tag
+        if: github.event_name == 'workflow_dispatch' && github.ref_type != 'tag'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          echo "::error::Run this workflow from a release tag (Use workflow from: Tags), not from $REF_NAME."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+      - name: The tag is on main and has a published release, and which site it goes to
+        id: target
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          git merge-base --is-ancestor "$sha" origin/main \
+            || { echo "::error::$TAG ($sha) is not on main; nothing deployed"; exit 1; }
+          pre="$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if .isDraft then "draft" else .isPrerelease end')" \
+            || { echo "::error::$TAG has no GitHub release; publish one first"; exit 1; }
+          [ "$pre" != draft ] || { echo "::error::the release for $TAG is a draft"; exit 1; }
+          target="$(node tools/deploy-target.mjs --tag "$TAG" --prerelease "$pre" --tags-at-commit "$(git tag --points-at "$sha" | tr '\n' ' ')" 2>&1)" \
+            || { echo "::error::$target; nothing deployed"; exit 1; }
+          echo "$TAG ($sha), pre-release $pre: deploys to $target"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"

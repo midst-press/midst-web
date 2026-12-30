@@ -119,11 +119,12 @@ def recorded_keys(listing):
             raise ValueError("two entries in published.json have the same poemId")
         seen.add(entry["poemId"])
         keys.append(entry["timelapse"])
-        note = entry.get("processNote")
-        if note is not None:
-            if not is_key(note):
-                raise ValueError("an entry in published.json has a process note that is not a key under poems/")
-            keys.append(note)
+        for field, what in (("processNote", "a process note"), ("photo", "an author photo")):
+            key = entry.get(field)
+            if key is not None:
+                if not is_key(key):
+                    raise ValueError(f"an entry in published.json has {what} that is not a key under poems/")
+                keys.append(key)
     return len(listing["poems"]), keys
 
 
