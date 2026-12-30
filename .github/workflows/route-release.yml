@@ -52,8 +52,10 @@ jobs:
           pre="$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if .isDraft then "draft" else .isPrerelease end')" \
             || { echo "::error::$TAG has no GitHub release; publish one first"; exit 1; }
           [ "$pre" != draft ] || { echo "::error::the release for $TAG is a draft"; exit 1; }
-          target="$(node tools/deploy-target.mjs --tag "$TAG" --prerelease "$pre" --tags-at-commit "$(git tag --points-at "$sha" | tr '\n' ' ')" 2>&1)" \
-            || { echo "::error::$target; nothing deployed"; exit 1; }
+          err="$(mktemp)"
+          target="$(node tools/deploy-target.mjs --tag "$TAG" --prerelease "$pre" --tags-at-commit "$(git tag --points-at "$sha" | tr '\n' ' ')" 2>"$err")" \
+            || { echo "::error::$(cat "$err"); nothing deployed"; exit 1; }
+          case "$target" in beta|staging|live) ;; *) echo "::error::deploy-target printed '$target', not a site; nothing deployed"; exit 1 ;; esac
           echo "$TAG ($sha), pre-release $pre: deploys to $target"
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"

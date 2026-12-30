@@ -45,15 +45,17 @@ permissions:
   contents: read
   issues: write
   pull-requests: read
-concurrency:
-  group: deploy-beta
-  cancel-in-progress: false
 jobs:
   route:
     uses: ./.github/workflows/route-release.yml
   beta:
     needs: route
     if: needs.route.outputs.target == 'beta'
+    # On the job, not the workflow: every release starts all three workflows, and a workflow-level group keeps
+    # one pending run, so another site's no-op run could replace a queued deploy of this one.
+    concurrency:
+      group: deploy-beta
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: Beta
     env:

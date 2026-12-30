@@ -28,15 +28,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: deploy-live
-  cancel-in-progress: false
 jobs:
   route:
     uses: ./.github/workflows/route-release.yml
   live:
     needs: route
     if: needs.route.outputs.target == 'live'
+    # On the job, not the workflow: every release starts all three workflows, and a workflow-level group keeps
+    # one pending run, so another site's no-op run could replace a queued deploy of this one.
+    concurrency:
+      group: deploy-live
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: Live
     permissions:

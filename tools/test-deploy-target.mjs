@@ -12,7 +12,7 @@ test('a release candidate goes to staging, below and above 1.0', () => {
 })
 
 test('any other suffix goes to beta', () => {
-  for (const tag of ['v0.32.0-dev.3', 'v1.2.3-beta.1', 'v0.1.0-rc', 'v0.1.0-rc.1.1', 'v0.1.0-rcx.1']) {
+  for (const tag of ['v0.32.0-dev.3', 'v1.2.3-beta.1', 'v0.1.0-rc', 'v0.1.0-rc.1.1', 'v0.1.0-rcx.1', 'v0.1.0-RC.1']) {
     assert.equal(deployTarget({ tag, prerelease: true }), 'beta', tag)
   }
 })
