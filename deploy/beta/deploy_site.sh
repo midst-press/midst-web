@@ -2,7 +2,7 @@
 # deploy_site.sh -- build midst-web at a chosen commit and publish it to the site stack's bucket.
 #
 # Usage:
-#   deploy_site.sh --web-repo PATH --key-scheme legacy|canonical --poem-list bundled|published [--ref REF] [--tag TAG] [--stack NAME | --site BUCKET DISTRIBUTION POEMS_URL SITE_URL] [--fonts-repo PATH] [--dry-run] [--no-smoke]
+#   deploy_site.sh --web-repo PATH --key-scheme legacy|canonical --poem-list bundled|published [--ref REF] [--tag TAG] [--stack NAME | --site BUCKET DISTRIBUTION POEMS_URL SITE_URL] [--fonts-repo PATH] [--env beta|staging|live [--profile PROFILE]] [--dry-run] [--no-smoke]
 #
 #   --web-repo  a clone of midst-web (any remote layout; REF must resolve in it after a fetch)
 #   --key-scheme  which object names the site asks the poems bucket for (midst-web #41). Required, and
@@ -17,7 +17,13 @@
 #   --tag       the release tag being deployed. It must name the same commit as REF, or nothing runs.
 #               Without it, the tag is the one REF's commit carries exactly (git describe --tags
 #               --exact-match), or none; never the nearest older tag.
-#   --stack     the CloudFormation stack made from site.yaml; default midst-press-beta-site
+#   --stack     the CloudFormation stack made from site.yaml; default midst-press-<env>-site
+#   --env       beta (the default), staging or live (midst-infra #257): which environment's site stack, and so bucket,
+#               distribution and URLs, the default --stack names
+#   --profile   the AWS CLI profile to act as; required with --env (beta/env_args.sh). The profile names the account;
+#               nothing falls back to another one. Not required with --site, which names every target: a GitHub job
+#               passes --env with the credentials in its environment (midst-infra #263)
+#               A bucket named midst-press-<env>-site must be this deploy's --env (the default is beta), or nothing runs
 #   --site      the four values below given directly instead of read from the stack, for an identity
 #               that may write the site but not read CloudFormation (beta/github-deploy.yaml grants
 #               no CloudFormation access). All four or none; with --site, --stack is not used.
@@ -59,7 +65,7 @@
 #      content hash (name.<8 hex>.ext, and their .map) go first, every one re-sent, with Cache-Control
 #      "public, max-age=31536000, immutable": a changed file gets a new name (midst-infra #75). Every
 #      other file keeps the bucket's default. A build with no hashed file is refused.
-#   6. upload site-extra/ (robots.txt, .well-known/tdmrep.json: the AI-training opt-out). The fonts (--fonts-repo)
+#   6. upload site-extra/ (robots.txt, from robots.live.txt for --env live; .well-known/tdmrep.json: the AI-training opt-out). The fonts (--fonts-repo)
 #      go up before everything in step 5; which files is settled before anything is uploaded, on a dry run too
 #   7. upload deployed.json: the midst-web SHA, the tag, the key scheme and the time, so "what is deployed?" has an answer
 #   8. invalidate the distribution and wait for it
@@ -69,8 +75,10 @@
 # Requires: git, node/npm, aws (v2), python3. Exit 0 deployed (and smoke passed), 1 failed before upload,
 #   2 deployed but smoke check failed (previous SHA printed for rollback).
 set -euo pipefail
+# shellcheck source=env_args.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_args.sh"
 
-STACK=midst-press-beta-site
+STACK=""
 GIVEN=0
 REF=origin/main
 TAG=""
@@ -94,6 +102,8 @@ while [ $# -gt 0 ]; do
               case "$x" in ""|-*) echo "--site takes four values: BUCKET DISTRIBUTION POEMS_URL SITE_URL; got '$x'" >&2; exit 1 ;; esac
             done
             BUCKET="$2"; DIST="$3"; POEMS_URL="$4"; SITE_URL="$5"; GIVEN=1; shift 5 ;;
+    --env) DEPLOY_ENV="${2:-}"; DEPLOY_ENV_GIVEN=1; shift 2 || { echo "--env requires a value" >&2; exit 1; } ;;
+    --profile) DEPLOY_PROFILE="${2:-}"; shift 2 || { echo "--profile requires a value" >&2; exit 1; } ;;
     --fonts-repo) [ $# -ge 2 ] || { echo "--fonts-repo requires a value" >&2; exit 1; }; FONTS_REPO="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --no-smoke) SMOKE=0; shift ;;
@@ -101,6 +111,9 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
+# With --site every target is given, so a GitHub job can say --env with the credentials in its environment (#263).
+if [ "$GIVEN" = 1 ]; then deploy_env_check credentials-from-environment; else deploy_env_check; fi
+STACK="${STACK:-midst-press-$DEPLOY_ENV-site}"
 [ -n "$WEB" ] || { echo "--web-repo is required" >&2; exit 1; }
 [ -z "$FONTS_REPO" ] || [ -d "$FONTS_REPO" ] || { echo "--fonts-repo $FONTS_REPO is not a directory" >&2; exit 1; }
 case "$SCHEME" in
@@ -115,6 +128,10 @@ case "$POEM_LIST" in
 esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXTRA="$HERE/site-extra"
+# Live is indexed and refuses only the AI crawlers named in robots.live.txt; beta and staging refuse every crawler
+# (midst-infra #258). Both are published as /robots.txt.
+ROBOTS_FILE=robots.txt
+[ "$DEPLOY_ENV" != live ] || ROBOTS_FILE=robots.live.txt
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" \
   --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
@@ -131,6 +148,17 @@ fi
 for v in DIST POEMS_URL SITE_URL BUCKET; do
   case "${!v}" in ""|None) echo "$SOURCE has no value for $v" >&2; exit 1 ;; esac
 done
+# A bucket named for an environment must be this deploy's (midst-infra #263): a live bucket deployed as beta would
+# publish the disallow-all robots.txt on the live site with no error. Refused before anything is built or uploaded.
+if [[ "$BUCKET" =~ ^midst-press-(beta|staging|live)-site$ ]] && [ "${BASH_REMATCH[1]}" != "$DEPLOY_ENV" ]; then
+  echo "bucket $BUCKET is ${BASH_REMATCH[1]}'s, but this deploy is --env $DEPLOY_ENV; nothing deployed" >&2
+  exit 1
+fi
+# And live, which search engines index, deploys only to the live bucket, whatever another bucket is called (#280).
+if [ "$DEPLOY_ENV" = live ] && [ "$BUCKET" != midst-press-live-site ]; then
+  echo "--env live deploys only to midst-press-live-site, not $BUCKET; nothing deployed" >&2
+  exit 1
+fi
 # What the build is given (midst-infra #72): the path alone when the poems are on the site's origin, else the URL.
 origin_of() { [[ "$1" =~ ^(https?://[^/]+)/ ]] && echo "${BASH_REMATCH[1]}"; }
 BUILD_POEMS_URL="$POEMS_URL"
@@ -318,7 +346,7 @@ done
 aws s3 cp "$WT/dist" "s3://$BUCKET/" --recursive "${HASHED_ARGS[@]}" --cache-control "$IMMUTABLE" --only-show-errors
 aws s3 sync "$WT/dist" "s3://$BUCKET/" "${REST_ARGS[@]}" --only-show-errors
 aws s3 cp "$WT/dist/index.html" "s3://$BUCKET/index.html" --cache-control no-cache --only-show-errors
-aws s3 cp "$EXTRA/robots.txt" "s3://$BUCKET/robots.txt" --content-type text/plain --only-show-errors
+aws s3 cp "$EXTRA/$ROBOTS_FILE" "s3://$BUCKET/robots.txt" --content-type text/plain --only-show-errors
 aws s3 cp "$EXTRA/.well-known/tdmrep.json" "s3://$BUCKET/.well-known/tdmrep.json" \
   --content-type application/json --only-show-errors
 aws s3 cp "$WT/deployed.json" "s3://$BUCKET/deployed.json" --content-type application/json \

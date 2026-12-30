@@ -1,0 +1,35 @@
+# Live robots.txt (midst-infra #258, 2026-12-29). Search engines may crawl;
+# the AI crawlers below may not. These signals are voluntary. Beta and staging publish robots.txt (disallow all).
+# Each token below is as its owner publishes it, checked on 2026-12-29:
+#   GPTBot  OpenAI        https://developers.openai.com/api/docs/bots
+#   CCBot   Common Crawl  https://commoncrawl.org/ccbot
+# Added for midst-infra #264, each read on its owner's page on 2026-12-29 or -30:
+#   ClaudeBot           Anthropic  https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+#   Applebot-Extended   Apple      https://support.apple.com/en-us/119829
+#   meta-externalagent  Meta       https://developers.facebook.com/docs/sharing/webmasters/web-crawlers
+#   Amazonbot           Amazon     https://developer.amazon.com/amazonbot
+#   Google-Extended     Google     https://developers.google.com/crawling/docs/google-extended (not Search: "doesn't impact a site's inclusion in Google Search")
+# Other AI crawlers are added only after their token is confirmed on the owner's own page.
+User-agent: *
+Allow: /
+
+User-agent: GPTBot
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: meta-externalagent
+Disallow: /
+
+User-agent: Amazonbot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
