@@ -3,8 +3,9 @@
 //   v1.2.3-rc.N                       staging   a release candidate; its release must be a pre-release
 //   v1.2.3-<any other suffix>         beta      e.g. -dev.N, -beta.N; its release must be a pre-release
 //   v1.2.3, pre-release box ticked    beta
-//   v1.2.3, pre-release box unticked  live      also below 1.0; and only a commit that went to staging first,
-//                                               i.e. one that also carries a v1.2.3-rc.N tag
+//   v1.2.3, pre-release box unticked  live      also below 1.0; and only from a commit that also carries a
+//                                               v1.2.3-rc.N tag. That proves the tag exists, not that the
+//                                               candidate was released or deployed to staging (#425)
 //   anything else                     refused
 //
 // Each deploy workflow (deploy.yml, deploy-staging.yml, deploy-live.yml) asks this and runs only for its own target,
@@ -33,7 +34,7 @@ export function deployTarget({ tag, prerelease, tagsAtCommit = [] }) {
   if (prerelease) return 'beta'
   const rc = new RegExp(`^${tag.replace(/\./g, '\\.')}-rc\\.\\d+$`)
   if (!tagsAtCommit.some((t) => rc.test(t))) {
-    throw new Refused(`${tag} goes to live only after staging: its commit has no ${tag}-rc.N tag`)
+    throw new Refused(`${tag} goes to live only from a commit that also carries a ${tag}-rc.N tag; this one has none`)
   }
   return 'live'
 }

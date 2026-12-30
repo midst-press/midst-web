@@ -7,6 +7,9 @@
 #      has the "pre-release" box ticked.
 #   2. deploy/beta/deploy_site.sh --env staging: build at the tag, check every poem is reachable, upload (never
 #      fonts/), invalidate, and check every poem page mounts the player. Staging refuses every crawler (robots.txt).
+#   3. tools/issue_flow.py released: each "awaiting release" issue whose fix is in this tag is labelled "needs
+#      verifying" and assigned to the verifier, with a link to the staging site. Staging is where a release is tested,
+#      so live does not hand issues over again. Runs only after step 2 passed.
 #
 # Settings, all on the "Staging" environment (Settings > Environments > Staging), none in this file:
 #   variables  AWS_ROLE_ARN         the role from midst-infra beta/github-deploy.yaml (AuthMode oidc, Env staging), in
@@ -15,7 +18,7 @@
 #                                   signs in to it through OIDC: no stored key, and the credential lasts an hour.
 #              AWS_REGION, MIDST_KEY_SCHEME, MIDST_POEM_LIST, MIDST_SITE_BUCKET, MIDST_SITE_DISTRIBUTION,
 #              MIDST_POEMS_URL, MIDST_SITE_URL, MIDST_APP_API_URL, MIDST_APP_AUTH_DOMAIN, MIDST_APP_CLIENT_ID,
-#              MIDST_GA_MEASUREMENT_ID
+#              MIDST_GA_MEASUREMENT_ID, MIDST_VERIFIER
 #                                   as for beta (deploy.yml), with staging's values
 # The environment admits only v*-rc.* tags, so the role cannot be used from a branch or from any other tag.
 name: deploy-staging
@@ -41,8 +44,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      issues: write
+      pull-requests: read
     env:
       TAG: ${{ needs.route.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,3 +83,8 @@ jobs:
           --poem-list "$MIDST_POEM_LIST"
           --ref "refs/tags/$TAG" --tag "$TAG"
           --site "$SITE_BUCKET" "$SITE_DISTRIBUTION" "$POEMS_URL" "$SITE_URL"
+      - name: Hand the release's issues to the verifier
+        env:
+          RELEASE_URL: ${{ vars.MIDST_SITE_URL }}
+          VERIFIER: ${{ vars.MIDST_VERIFIER }}
+        run: python3 tools/issue_flow.py released

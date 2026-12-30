@@ -265,11 +265,22 @@ The pages live in `src/routes/`, and the code behind them in `src/app/`. [docs/a
 
 The site is static. `npm run build` produces `./dist`.
 
-The beta site is deployed by the `deploy` workflow when a pre-release is published, or when you run the workflow from a release tag. The tag must be on `main`, must match `vMAJOR.MINOR.PATCH[-suffix]`, and its GitHub release must be published with the pre-release box ticked. A tag of `v1.0.0` or later with no suffix is a full release; no production environment exists yet, so it is refused.
+Three workflows deploy the site, one per site: `deploy` (beta), `deploy-staging` and `deploy-live`. Each runs when a GitHub release is published, or when you run it from a release tag. The tag must be on `main` and match `vMAJOR.MINOR.PATCH[-suffix]`, and its release must be published, not a draft. `tools/deploy-target.mjs` decides the site:
+
+| tag | the release's pre-release box | site |
+|---|---|---|
+| `v1.2.3-rc.N` | ticked (refused if unticked) | staging |
+| `v1.2.3-<other suffix>`, e.g. `-dev.N`, `-beta.N` | ticked (refused if unticked) | beta |
+| `v1.2.3` | ticked | beta |
+| `v1.2.3`, also below 1.0 | unticked | live, only from a commit that also carries a `v1.2.3-rc.N` tag |
+
+So a release candidate is tested on staging, and the same commit, tagged without the suffix, goes to live. The live check sees the rc tag, not whether the candidate was released or deployed.
+
+Ticking or unticking the box on a release that is already published does not deploy anything: the workflows run on `published`. To move `v1.2.3` from beta to live, run `deploy-live` from the tag after unticking the box.
 
 The workflow runs `deploy/beta/deploy_site.sh`. The script builds at the tag, checks that every poem is reachable (the canary for `bundled`, `check_published_list.py` for `published`), uploads to the site bucket with `index.html` last, writes `deployed.json`, invalidates the CloudFront distribution, and checks that every poem page mounts the player. No font files are in the repository. With `--fonts-repo <clone of midst-fonts>` the script uploads the fonts `src/font-faces.json` names before anything else; the workflow does not pass it, so a deploy from the workflow uploads no fonts and says so.
 
-The workflow takes its settings from the `Beta` environment: `MIDST_KEY_SCHEME`, `MIDST_POEM_LIST`, `MIDST_SITE_BUCKET`, `MIDST_SITE_DISTRIBUTION`, `MIDST_POEMS_URL`, `MIDST_SITE_URL`, `AWS_REGION`, the three `MIDST_APP_*` values, and `MIDST_VERIFIER` (the person the released issues are handed to); and the secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. After a successful deploy, `tools/issue_flow.py released` hands the release's issues to the verifier.
+Each workflow takes its settings from its GitHub environment, `Beta`, `Staging` or `Live`: `MIDST_KEY_SCHEME`, `MIDST_POEM_LIST`, `MIDST_SITE_BUCKET`, `MIDST_SITE_DISTRIBUTION`, `MIDST_POEMS_URL`, `MIDST_SITE_URL`, `AWS_REGION`, the three `MIDST_APP_*` values, and, for beta and staging, `MIDST_VERIFIER` (the person the released issues are handed to). Beta signs in to AWS with the secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Staging and live sign in through GitHub's OIDC with the variable `AWS_ROLE_ARN` (midst-infra `beta/github-deploy.yaml`), with no stored key. `Staging` admits only `v*-rc.*` tags and `Live` only `v*` tags. After a successful beta or staging deploy, `tools/issue_flow.py released` hands the release's issues to the verifier.
 
 Run the script by hand with `--dry-run` to build and print what would be uploaded without writing to AWS. It always needs AWS credentials: it checks who it is running as (`aws sts get-caller-identity`) and lists the upload with `aws s3 sync --dryrun`. It also reads the site's CloudFormation stack (`--stack`, default `midst-press-beta-site`); give the four values with `--site` to avoid needing permission to read the stack:
 

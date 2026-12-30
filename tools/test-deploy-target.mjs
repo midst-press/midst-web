@@ -33,7 +33,7 @@ test('no suffix with the box unticked goes to live, below 1.0 too, once the comm
   assert.equal(deployTarget({ tag: 'v1.0.0', prerelease: false, tagsAtCommit: ['v1.0.0-rc.1'] }), 'live')
 })
 
-test('live is refused when the commit never went to staging', () => {
+test('live is refused when the commit carries no candidate tag for that version', () => {
   const cases = [
     [],
     ['v0.32.0'],
@@ -71,7 +71,7 @@ test('the command prints the target, and refuses with exit 1 and a reason', () =
   const refused = spawnSync('node', [SCRIPT, '--tag', 'v0.32.0', '--prerelease', 'false'])
   assert.equal(refused.status, 1)
   assert.equal(refused.stdout.toString(), '')
-  assert.match(refused.stderr.toString(), /only after staging/)
+  assert.match(refused.stderr.toString(), /-rc\.N tag; this one has none/)
   const badFlag = spawnSync('node', [SCRIPT, '--tag', 'v0.32.0-rc.1', '--prerelease', 'yes'])
   assert.equal(badFlag.status, 1)
   const badArg = spawnSync('node', [SCRIPT, '--tag'])

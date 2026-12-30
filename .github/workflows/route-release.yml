@@ -3,7 +3,7 @@
 #
 # Refuses (the run fails) unless the run is for a tag on main with a published, non-draft GitHub release. The
 # answer itself is tools/deploy-target.mjs's, from the tag, the release's pre-release box, and the other tags on
-# the same commit (live only after staging):
+# the same commit:
 #   v1.2.3-rc.N                       staging
 #   v1.2.3-<other suffix>             beta
 #   v1.2.3, pre-release box ticked    beta

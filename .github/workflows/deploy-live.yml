@@ -5,7 +5,8 @@
 #   1. route-release.yml: refuse unless the run is for a tag on main with a published GitHub release, and say
 #      which site it goes to (tools/deploy-target.mjs). This workflow deploys only v1.2.3 tags with no suffix whose
 #      release does NOT have the "pre-release" box ticked, below 1.0 too (Stuart, 31 Dec 2026), and only when the
-#      same commit also carries a v1.2.3-rc.N tag, i.e. went to staging first.
+#      same commit also carries a v1.2.3-rc.N tag. That proves the tag exists, not that the candidate was released
+#      or deployed to staging (#425).
 #   2. deploy/beta/deploy_site.sh --env live: build at the tag, check every poem is reachable, upload (never
 #      fonts/), invalidate, and check every poem page mounts the player. --env live publishes robots.live.txt as
 #      robots.txt (search engines allowed, the AI crawlers it names refused); the script refuses any bucket but
