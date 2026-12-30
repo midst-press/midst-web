@@ -1,0 +1,82 @@
+# Deploys the site to LIVE when a release is published (Stuart: a release candidate goes to staging,
+# deploy-staging.yml; after testing, the same commit is tagged as a release and goes to live). "Run workflow" from a
+# release TAG (not from main) deploys that release again.
+#
+#   1. route-release.yml: refuse unless the run is for a tag on main with a published GitHub release, and say
+#      which site it goes to (tools/deploy-target.mjs). This workflow deploys only v1.2.3 tags with no suffix whose
+#      release does NOT have the "pre-release" box ticked, below 1.0 too (Stuart, 31 Dec 2026), and only when the
+#      same commit also carries a v1.2.3-rc.N tag. That proves the tag exists, not that the candidate was released
+#      or deployed to staging (#425).
+#   2. deploy/beta/deploy_site.sh --env live: build at the tag, check every poem is reachable, upload (never
+#      fonts/), invalidate, and check every poem page mounts the player. --env live publishes robots.live.txt as
+#      robots.txt (search engines allowed, the AI crawlers it names refused); the script refuses any bucket but
+#      midst-press-live-site.
+#
+# Settings, all on the "Live" environment (Settings > Environments > Live), none in this file:
+#   variables  AWS_ROLE_ARN         the role from midst-infra beta/github-deploy.yaml (AuthMode oidc, Env live), in
+#                                   the live account. It trusts only this repository's jobs in this environment, may
+#                                   write the site bucket and invalidate its distribution, and nothing else. GitHub
+#                                   signs in to it through OIDC: no stored key, and the credential lasts an hour.
+#              AWS_REGION, MIDST_KEY_SCHEME, MIDST_POEM_LIST, MIDST_SITE_BUCKET, MIDST_SITE_DISTRIBUTION,
+#              MIDST_POEMS_URL, MIDST_SITE_URL, MIDST_APP_API_URL, MIDST_APP_AUTH_DOMAIN, MIDST_APP_CLIENT_ID,
+#              MIDST_GA_MEASUREMENT_ID
+#                                   as for beta (deploy.yml), with live's values
+# The environment admits only v* tags, so the role cannot be used from a branch.
+name: deploy-live
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  route:
+    uses: ./.github/workflows/route-release.yml
+  live:
+    needs: route
+    if: needs.route.outputs.target == 'live'
+    # On the job, not the workflow: every release starts all three workflows, and a workflow-level group keeps
+    # one pending run, so another site's no-op run could replace a queued deploy of this one.
+    concurrency:
+      group: deploy-live
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: Live
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Browser for the smoke check
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy
+        env:
+          KEY_SCHEME: ${{ vars.MIDST_KEY_SCHEME }}
+          MIDST_POEM_LIST: ${{ vars.MIDST_POEM_LIST }}
+          SITE_BUCKET: ${{ vars.MIDST_SITE_BUCKET }}
+          SITE_DISTRIBUTION: ${{ vars.MIDST_SITE_DISTRIBUTION }}
+          POEMS_URL: ${{ vars.MIDST_POEMS_URL }}
+          SITE_URL: ${{ vars.MIDST_SITE_URL }}
+          MIDST_APP_API_URL: ${{ vars.MIDST_APP_API_URL }}
+          MIDST_APP_AUTH_DOMAIN: ${{ vars.MIDST_APP_AUTH_DOMAIN }}
+          MIDST_APP_CLIENT_ID: ${{ vars.MIDST_APP_CLIENT_ID }}
+          MIDST_GA_MEASUREMENT_ID: ${{ vars.MIDST_GA_MEASUREMENT_ID }}
+        run: >-
+          bash deploy/beta/deploy_site.sh --env live --web-repo "$GITHUB_WORKSPACE" --key-scheme "$KEY_SCHEME"
+          --poem-list "$MIDST_POEM_LIST"
+          --ref "refs/tags/$TAG" --tag "$TAG"
+          --site "$SITE_BUCKET" "$SITE_DISTRIBUTION" "$POEMS_URL" "$SITE_URL"

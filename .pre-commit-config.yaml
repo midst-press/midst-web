@@ -202,6 +202,12 @@ repos:
         entry: node --test tools/test-check-key-scheme.mjs
         pass_filenames: false
         files: '^(src/poems/[^/]+\.json|src/poems/(key-scheme|poem-list)\.js|tools/(test-)?check-key-scheme\.mjs)$'
+      - id: deploy-target-self-test
+        name: each release tag deploys to exactly one site, and live only after staging
+        language: system
+        entry: node --test tools/test-deploy-target.mjs
+        pass_filenames: false
+        files: '^tools/(test-)?deploy-target\.mjs$'
       - id: poem-index-generated
         name: src/poems/index.ts is generated and consistent with the metadata
         language: system
